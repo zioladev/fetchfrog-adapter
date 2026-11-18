@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { AdapterConfig } from "./config.js";
 import { MAX_REDIRECTS } from "./config.js";
-import { CONTRACT_VERSION, type Observation, type UnableReason } from "./contract.js";
+import { CONTRACT_VERSION, type Observation, type SizeBasis, type UnableReason } from "./contract.js";
 
 export interface ObserveDeps {
   fetch: typeof globalThis.fetch;
@@ -13,10 +13,16 @@ const defaultDeps: ObserveDeps = {
   now: () => new Date(),
 };
 
+interface SizeSeen {
+  observed_size: number;
+  size_basis: SizeBasis;
+}
+
 class Unable extends Error {
   constructor(
     readonly reason: UnableReason,
     readonly detail: string,
+    readonly size?: SizeSeen,
   ) {
     super(detail);
   }
@@ -56,7 +62,7 @@ export async function observe(
 ): Promise<Observation> {
   let resolvedUri: string | null = null;
 
-  const unable = (reason: UnableReason, detail: string): Observation => ({
+  const unable = (reason: UnableReason, detail: string, size?: SizeSeen): Observation => ({
     contract: CONTRACT_VERSION,
     status: "unable_to_read",
     reason,
@@ -65,6 +71,8 @@ export async function observe(
     resolved_uri: null,
     sha256: null,
     byte_count: null,
+    observed_size: size?.observed_size ?? null,
+    size_basis: size?.size_basis ?? null,
     observed_at: deps.now().toISOString(),
   });
 
@@ -127,12 +135,18 @@ export async function observe(
     // Fast reject on an honest Content-Length. This only ever refuses early;
     // the hash and byte count below always come from the bytes themselves.
     const declared = Number(response.headers.get("content-length"));
-    if (Number.isFinite(declared) && declared > config.maxBytes) {
+    if (Number.isSafeInteger(declared) && declared > config.maxBytes) {
       await response.body?.cancel().catch(() => {});
-      throw new Unable("too_large", `declared ${declared} bytes; limit is ${config.maxBytes}`);
+      throw new Unable("oversized", `source declares ${declared} bytes; limit is ${config.maxBytes}`, {
+        observed_size: declared,
+        size_basis: "declared",
+      });
     }
 
     resolvedUri = url.toString();
+    // The hash is only finalised after the whole body is read within the cap.
+    // Any early exit (oversized, timeout, broken stream) discards it: a partial
+    // or truncated file is never hashed into a result.
     const hash = createHash("sha256");
     let byteCount = 0;
 
@@ -144,7 +158,10 @@ export async function observe(
         byteCount += value.byteLength;
         if (byteCount > config.maxBytes) {
           await reader.cancel().catch(() => {});
-          throw new Unable("too_large", `exceeded ${config.maxBytes} bytes while reading`);
+          throw new Unable("oversized", `passed the ${config.maxBytes}-byte limit while reading; stopped`, {
+            observed_size: byteCount,
+            size_basis: "at_least",
+          });
         }
         hash.update(value);
       }
@@ -159,10 +176,12 @@ export async function observe(
       resolved_uri: resolvedUri,
       sha256: hash.digest("hex"),
       byte_count: byteCount,
+      observed_size: null,
+      size_basis: null,
       observed_at: deps.now().toISOString(),
     };
   } catch (err) {
-    if (err instanceof Unable) return unable(err.reason, err.detail);
+    if (err instanceof Unable) return unable(err.reason, err.detail, err.size);
     if (timedOut) return unable("timeout", `no complete read within ${config.timeoutMs} ms`);
     // Node's fetch says only "fetch failed"; the useful part (DNS, TLS, reset) is on `cause`.
     const cause = err instanceof Error && err.cause instanceof Error ? `: ${err.cause.message}` : "";

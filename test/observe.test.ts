@@ -12,10 +12,12 @@ const OBSERVATION_KEYS = [
   "byte_count",
   "contract",
   "observed_at",
+  "observed_size",
   "reason",
   "reason_detail",
   "resolved_uri",
   "sha256",
+  "size_basis",
   "status",
 ];
 
@@ -85,6 +87,8 @@ describe("contract shape", () => {
       resolved_uri: ASSET,
       sha256: sha("x"),
       byte_count: 1,
+      observed_size: null,
+      size_basis: null,
       observed_at: FIXED_NOW.toISOString(),
     });
   });
@@ -99,6 +103,8 @@ describe("contract shape", () => {
     expect(o.sha256).toBeNull();
     expect(o.byte_count).toBeNull();
     expect(o.resolved_uri).toBeNull();
+    expect(o.observed_size).toBeNull();
+    expect(o.size_basis).toBeNull();
     expect(o.artifact_uri).toBe(ASSET);
   });
 
@@ -207,19 +213,69 @@ describe("redirects", () => {
 });
 
 describe("limits and failures", () => {
-  it("refuses early on a declared Content-Length over the cap", async () => {
-    const { deps } = fakeFetch({
-      [ASSET]: () => new Response(bytes("small"), { headers: { "content-length": "999999" } }),
+  it("oversized by declared length: no body read, declared size reported, nothing hashed", async () => {
+    let pulled = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled++;
+        controller.enqueue(bytes("x".repeat(100)));
+      },
     });
-    expect((await observe(ASSET, CONFIG, deps)).reason).toBe("too_large");
+    const { deps } = fakeFetch({
+      [ASSET]: () => new Response(body, { headers: { "content-length": "999999" } }),
+    });
+    const o = await observe(ASSET, CONFIG, deps);
+    expect(o).toMatchObject({
+      status: "unable_to_read",
+      reason: "oversized",
+      observed_size: 999999,
+      size_basis: "declared",
+      sha256: null,
+      byte_count: null,
+      resolved_uri: null,
+    });
+    expect(pulled).toBeLessThanOrEqual(1); // at most the stream's initial prefetch
   });
 
-  it("stops reading once the actual body passes the cap, even without Content-Length", async () => {
+  it("oversized while reading (no Content-Length): stops, reports at_least, nothing hashed", async () => {
     const big = "x".repeat(600);
-    const { deps } = fakeFetch({ [ASSET]: () => new Response(chunked(big, big)) });
+    const { deps } = fakeFetch({ [ASSET]: () => new Response(chunked(big, big, big)) });
     const o = await observe(ASSET, CONFIG, deps);
-    expect(o.reason).toBe("too_large");
+    expect(o).toMatchObject({
+      status: "unable_to_read",
+      reason: "oversized",
+      observed_size: 1200, // stopped after the chunk that crossed 1024; the third chunk is never read
+      size_basis: "at_least",
+      sha256: null,
+      byte_count: null,
+    });
+  });
+
+  it("oversized when Content-Length understates the real size: at_least, not the declared figure", async () => {
+    const big = "z".repeat(700);
+    const { deps } = fakeFetch({
+      [ASSET]: () => new Response(chunked(big, big), { headers: { "content-length": "700" } }),
+    });
+    const o = await observe(ASSET, CONFIG, deps);
+    expect(o.reason).toBe("oversized");
+    expect(o.size_basis).toBe("at_least");
+    expect(o.observed_size).toBe(1400);
     expect(o.sha256).toBeNull();
+  });
+
+  it("never returns a hash when the body stream breaks partway", async () => {
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(bytes("first half of the file"));
+        controller.error(new TypeError("terminated: other side closed"));
+      },
+    });
+    const { deps } = fakeFetch({ [ASSET]: () => new Response(body) });
+    const o = await observe(ASSET, CONFIG, deps);
+    expect(o.status).toBe("unable_to_read");
+    expect(o.reason).toBe("fetch_failed");
+    expect(o.sha256).toBeNull();
+    expect(o.byte_count).toBeNull();
   });
 
   it("accepts a body exactly at the cap", async () => {

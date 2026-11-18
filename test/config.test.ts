@@ -7,6 +7,7 @@ describe("loadConfig", () => {
   it("applies defaults", () => {
     const c = loadConfig(base);
     expect(c.maxBytes).toBe(DEFAULT_MAX_BYTES);
+    expect(DEFAULT_MAX_BYTES).toBe(10_000_000);
     expect(c.timeoutMs).toBe(DEFAULT_TIMEOUT_MS);
   });
 

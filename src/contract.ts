@@ -13,6 +13,14 @@ export const CONTRACT_VERSION = "fetchfrog.observation/v1" as const;
 
 export type ObservationStatus = "observed" | "unable_to_read";
 
+/**
+ * How `observed_size` was learned, on an "oversized" result.
+ * - "declared": the source's Content-Length, reported before any body was read.
+ * - "at_least": bytes actually received before the adapter stopped reading.
+ *   The real file is this big or bigger; this is never the file's exact size.
+ */
+export type SizeBasis = "declared" | "at_least";
+
 /** Machine-readable reasons an artifact could not be read. */
 export type UnableReason =
   | "invalid_uri" //            not a parseable absolute URI
@@ -21,7 +29,7 @@ export type UnableReason =
   | "redirect_not_allowed" //   a redirect pointed off the allowlist or off https
   | "too_many_redirects" //     more than MAX_REDIRECTS hops
   | "upstream_http_error" //    the source answered with a non-2xx status
-  | "too_large" //              body exceeded FETCHFROG_MAX_BYTES
+  | "oversized" //              artifact is bigger than FETCHFROG_MAX_BYTES; not hashed
   | "timeout" //                the whole read exceeded FETCHFROG_FETCH_TIMEOUT_MS
   | "fetch_failed"; //          network/TLS/DNS failure, or the body stream broke
 
@@ -41,6 +49,13 @@ export interface Observation {
   sha256: string | null;
   /** Number of bytes hashed. Null unless observed. */
   byte_count: number | null;
+  /**
+   * Size seen when the artifact was too big to hash. Set only when reason is
+   * "oversized"; null otherwise. Read it together with `size_basis`.
+   */
+  observed_size: number | null;
+  /** How `observed_size` was learned. Set only when reason is "oversized". */
+  size_basis: SizeBasis | null;
   /** When the read finished (or failed), ISO 8601 UTC with milliseconds. */
   observed_at: string;
 }

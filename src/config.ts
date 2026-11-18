@@ -5,7 +5,7 @@ export interface AdapterConfig {
   timeoutMs: number;
 }
 
-export const DEFAULT_MAX_BYTES = 25 * 1024 * 1024; // 25 MiB
+export const DEFAULT_MAX_BYTES = 10_000_000; // 10 MB
 export const DEFAULT_TIMEOUT_MS = 10_000;
 export const MAX_REDIRECTS = 5;
 
