@@ -1,0 +1,174 @@
+import { createHash } from "node:crypto";
+import type { AdapterConfig } from "./config.js";
+import { MAX_REDIRECTS } from "./config.js";
+import { CONTRACT_VERSION, type Observation, type UnableReason } from "./contract.js";
+
+export interface ObserveDeps {
+  fetch: typeof globalThis.fetch;
+  now: () => Date;
+}
+
+const defaultDeps: ObserveDeps = {
+  fetch: (...args) => globalThis.fetch(...args),
+  now: () => new Date(),
+};
+
+class Unable extends Error {
+  constructor(
+    readonly reason: UnableReason,
+    readonly detail: string,
+  ) {
+    super(detail);
+  }
+}
+
+/** Throws Unable unless `url` is https, on an allowlisted host, default port, no credentials. */
+function assertAllowed(url: URL, config: AdapterConfig, asRedirect: boolean): void {
+  if (url.protocol !== "https:") {
+    throw new Unable(
+      asRedirect ? "redirect_not_allowed" : "scheme_not_allowed",
+      `${asRedirect ? "redirect to " : ""}${url.protocol} is not allowed; https only`,
+    );
+  }
+  const host = url.hostname.toLowerCase();
+  const offList =
+    !config.allowedHosts.has(host) || url.port !== "" || url.username !== "" || url.password !== "";
+  if (offList) {
+    throw new Unable(
+      asRedirect ? "redirect_not_allowed" : "host_not_allowed",
+      `${asRedirect ? "redirect to " : ""}${url.host} is not on the allowlist`,
+    );
+  }
+}
+
+function isRedirect(status: number): boolean {
+  return status === 301 || status === 302 || status === 303 || status === 307 || status === 308;
+}
+
+/**
+ * Observe one artifact: fetch it, hash the exact bytes received, report.
+ * Never throws for upstream problems; those come back as status "unable_to_read".
+ */
+export async function observe(
+  artifactUri: string,
+  config: AdapterConfig,
+  deps: ObserveDeps = defaultDeps,
+): Promise<Observation> {
+  let resolvedUri: string | null = null;
+
+  const unable = (reason: UnableReason, detail: string): Observation => ({
+    contract: CONTRACT_VERSION,
+    status: "unable_to_read",
+    reason,
+    reason_detail: detail,
+    artifact_uri: artifactUri,
+    resolved_uri: null,
+    sha256: null,
+    byte_count: null,
+    observed_at: deps.now().toISOString(),
+  });
+
+  let url: URL;
+  try {
+    url = new URL(artifactUri);
+  } catch {
+    return unable("invalid_uri", "not a parseable absolute URI");
+  }
+
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, config.timeoutMs);
+
+  try {
+    assertAllowed(url, config, false);
+
+    let response: Response | undefined;
+    for (let hop = 0; ; hop++) {
+      response = await deps.fetch(url, {
+        method: "GET",
+        redirect: "manual", // follow by hand so every hop is checked against the allowlist
+        signal: controller.signal,
+        cache: "no-store",
+        headers: {
+          accept: "*/*",
+          "accept-encoding": "identity",
+          "user-agent": "fetchfrog-adapter/0.1",
+        },
+      });
+
+      if (!isRedirect(response.status)) break;
+
+      await response.body?.cancel().catch(() => {});
+      if (hop + 1 > MAX_REDIRECTS) {
+        throw new Unable("too_many_redirects", `more than ${MAX_REDIRECTS} redirects`);
+      }
+      const location = response.headers.get("location");
+      if (!location) {
+        throw new Unable("upstream_http_error", `HTTP ${response.status} without a Location header`);
+      }
+      let next: URL;
+      try {
+        next = new URL(location, url);
+      } catch {
+        throw new Unable("redirect_not_allowed", "redirect Location is not a valid URI");
+      }
+      assertAllowed(next, config, true);
+      url = next;
+    }
+
+    if (response.status < 200 || response.status > 299) {
+      await response.body?.cancel().catch(() => {});
+      throw new Unable("upstream_http_error", `source answered HTTP ${response.status}`);
+    }
+
+    // Fast reject on an honest Content-Length. This only ever refuses early;
+    // the hash and byte count below always come from the bytes themselves.
+    const declared = Number(response.headers.get("content-length"));
+    if (Number.isFinite(declared) && declared > config.maxBytes) {
+      await response.body?.cancel().catch(() => {});
+      throw new Unable("too_large", `declared ${declared} bytes; limit is ${config.maxBytes}`);
+    }
+
+    resolvedUri = url.toString();
+    const hash = createHash("sha256");
+    let byteCount = 0;
+
+    if (response.body) {
+      const reader = response.body.getReader();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        byteCount += value.byteLength;
+        if (byteCount > config.maxBytes) {
+          await reader.cancel().catch(() => {});
+          throw new Unable("too_large", `exceeded ${config.maxBytes} bytes while reading`);
+        }
+        hash.update(value);
+      }
+    }
+
+    return {
+      contract: CONTRACT_VERSION,
+      status: "observed",
+      reason: null,
+      reason_detail: null,
+      artifact_uri: artifactUri,
+      resolved_uri: resolvedUri,
+      sha256: hash.digest("hex"),
+      byte_count: byteCount,
+      observed_at: deps.now().toISOString(),
+    };
+  } catch (err) {
+    if (err instanceof Unable) return unable(err.reason, err.detail);
+    if (timedOut) return unable("timeout", `no complete read within ${config.timeoutMs} ms`);
+    // Node's fetch says only "fetch failed"; the useful part (DNS, TLS, reset) is on `cause`.
+    const cause = err instanceof Error && err.cause instanceof Error ? `: ${err.cause.message}` : "";
+    const message = err instanceof Error ? `${err.message}${cause}` : String(err);
+    return unable("fetch_failed", message.slice(0, 200));
+  } finally {
+    clearTimeout(timer);
+  }
+}
