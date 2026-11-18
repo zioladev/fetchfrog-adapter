@@ -1,0 +1,20 @@
+{
+  "name": "fetchfrog-adapter",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Fetch Frog observer: reads a delivered artifact, hashes its bytes, reports what it saw. Never judges.",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run typecheck && npm test"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.6.3",
+    "vitest": "^2.1.8"
+  }
+}
