@@ -2,15 +2,19 @@ import { createHash } from "node:crypto";
 import type { AdapterConfig } from "./config.js";
 import { MAX_REDIRECTS } from "./config.js";
 import { CONTRACT_VERSION, type Observation, type SizeBasis, type UnableReason } from "./contract.js";
+import { defaultSftpDeps, observeSftp, type SftpDeps } from "./sftp.js";
 
 export interface ObserveDeps {
   fetch: typeof globalThis.fetch;
   now: () => Date;
+  /** DNS + TCP for sftp:// observations. Defaults to the real network. */
+  sftp?: SftpDeps;
 }
 
 const defaultDeps: ObserveDeps = {
   fetch: (...args) => globalThis.fetch(...args),
   now: () => new Date(),
+  sftp: defaultSftpDeps,
 };
 
 interface SizeSeen {
@@ -33,7 +37,7 @@ function assertAllowed(url: URL, config: AdapterConfig, asRedirect: boolean): vo
   if (url.protocol !== "https:") {
     throw new Unable(
       asRedirect ? "redirect_not_allowed" : "scheme_not_allowed",
-      `${asRedirect ? "redirect to " : ""}${url.protocol} is not allowed; https only`,
+      `${asRedirect ? "redirect to " : ""}${url.protocol} is not allowed; https${asRedirect ? "" : " (or a configured sftp server)"} only`,
     );
   }
   const host = url.hostname.toLowerCase();
@@ -53,6 +57,8 @@ function isRedirect(status: number): boolean {
 
 /**
  * Observe one artifact: fetch it, hash the exact bytes received, report.
+ * https:// goes through the allowlisted fetch below; sftp:// goes to the pinned SFTP
+ * server (src/sftp.ts) when one is configured, and is refused otherwise.
  * Never throws for upstream problems; those come back as status "unable_to_read".
  */
 export async function observe(
@@ -81,6 +87,13 @@ export async function observe(
     url = new URL(artifactUri);
   } catch {
     return unable("invalid_uri", "not a parseable absolute URI");
+  }
+
+  if (url.protocol === "sftp:") {
+    if (config.sftp === null) {
+      return unable("scheme_not_allowed", "sftp: is not configured on this adapter; https only");
+    }
+    return observeSftp(artifactUri, url, { ...config, sftp: config.sftp }, deps.now, deps.sftp ?? defaultSftpDeps);
   }
 
   const controller = new AbortController();

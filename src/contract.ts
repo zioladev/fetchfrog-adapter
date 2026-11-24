@@ -2,8 +2,8 @@
  * The observation contract.
  *
  * This is the one shape the adapter ever returns for an observation, and the
- * shape Forge reads. Slice 1b (read-only SFTP) must return exactly this shape;
- * only `artifact_uri` / `resolved_uri` change scheme (https:// → sftp://).
+ * shape Forge reads. HTTPS (slice 1a) and SFTP (slice 1b) observations share it;
+ * only the `artifact_uri` / `resolved_uri` scheme differs (https:// vs sftp://).
  *
  * The adapter reports what it saw. It never says whether that matches anything.
  * There is deliberately no verdict, match, or expected-hash field here.
@@ -24,13 +24,17 @@ export type SizeBasis = "declared" | "at_least";
 /** Machine-readable reasons an artifact could not be read. */
 export type UnableReason =
   | "invalid_uri" //            not a parseable absolute URI
-  | "scheme_not_allowed" //     anything other than https
-  | "host_not_allowed" //       host is not in FETCHFROG_ALLOWED_HOSTS
+  | "scheme_not_allowed" //     anything other than https (or sftp, when SFTP is configured)
+  | "host_not_allowed" //       host is not in FETCHFROG_ALLOWED_HOSTS / is not FETCHFROG_SFTP_HOST / resolves to a non-public address
   | "redirect_not_allowed" //   a redirect pointed off the allowlist or off https
   | "too_many_redirects" //     more than MAX_REDIRECTS hops
   | "upstream_http_error" //    the source answered with a non-2xx status
   | "oversized" //              artifact is bigger than FETCHFROG_MAX_BYTES; not hashed
   | "timeout" //                the whole read exceeded FETCHFROG_FETCH_TIMEOUT_MS
+  | "host_key_mismatch" //      SFTP: server's host key is not the pinned ed25519 key (checked before login)
+  | "auth_failed" //            SFTP: server refused the adapter's key login
+  | "file_not_found" //         SFTP: no such file, or the path is not a regular file
+  | "incomplete_read" //        SFTP: bytes read didn't add up to the file's size; nothing hashed
   | "fetch_failed"; //          network/TLS/DNS failure, or the body stream broke
 
 export interface Observation {
@@ -62,7 +66,10 @@ export interface Observation {
 
 /** Request body for POST /api/observe. */
 export interface ObserveRequest {
-  /** The artifact to observe. Slice 1a: an https:// URL on an allowlisted host. */
+  /**
+   * The artifact to observe: an https:// URL on an allowlisted host, or an
+   * sftp://<FETCHFROG_SFTP_HOST>/path URI when SFTP is configured.
+   */
   uri: string;
 }
 
