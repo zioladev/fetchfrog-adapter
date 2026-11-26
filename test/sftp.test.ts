@@ -1,11 +1,13 @@
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { utils, type ParsedKey } from "ssh2";
+import ssh2, { type ParsedKey } from "ssh2";
 import type { AdapterConfig, SftpConfig } from "../src/config.js";
 import { observe } from "../src/observe.js";
 import { fingerprint } from "../src/sftp.js";
 import { CONFIG, FIXED_NOW } from "./helpers.js";
 import { keyPair, startServer, type TestServer } from "./sftp-server.js";
+
+const { utils } = ssh2;
 
 const sha = (b: Buffer | string) => createHash("sha256").update(b).digest("hex");
 const fp = (publicKey: string) => fingerprint((utils.parseKey(publicKey) as ParsedKey).getPublicSSH());

@@ -10,7 +10,8 @@
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "check": "npm run typecheck && npm test"
+    "check": "npm run typecheck && npm test && npm run smoke:esm",
+    "smoke:esm": "rm -rf .smoke && tsc -p tsconfig.smoke.json && node scripts/esm-smoke.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

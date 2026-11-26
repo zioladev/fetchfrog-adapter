@@ -1,4 +1,7 @@
-import { utils as sshUtils } from "ssh2";
+// ssh2 is CommonJS: Node's ESM loader can't see its named exports, so take the default export.
+import ssh2 from "ssh2";
+
+const { utils: sshUtils } = ssh2;
 
 export interface AdapterConfig {
   token: string;
