@@ -17,10 +17,13 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import dns from "node:dns/promises";
 import net from "node:net";
-import { Client, type ConnectConfig, type SFTPWrapper, type Stats } from "ssh2";
+// ssh2 is CommonJS: Node's ESM loader can't see its named exports, so take the default export.
+import ssh2, { type ConnectConfig, type SFTPWrapper, type Stats } from "ssh2";
 import type { AdapterConfig, SftpConfig } from "./config.js";
 import { CONTRACT_VERSION, type Observation, type SizeBasis, type UnableReason } from "./contract.js";
 import { AddressRefused, resolvePublic, type Lookup } from "./net-guard.js";
+
+const { Client } = ssh2;
 
 export interface SftpDeps {
   lookup: Lookup;

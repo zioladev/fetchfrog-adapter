@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { utils } from "ssh2";
+import ssh2 from "ssh2";
 import { ConfigError, loadConfig, loadSftpConfig } from "../src/config.js";
 import { isPublicAddress, resolvePublic } from "../src/net-guard.js";
 import { ENV } from "./helpers.js";
+
+const { utils } = ssh2;
 
 const ed = utils.generateKeyPairSync("ed25519");
 const b64 = (s: string) => Buffer.from(s).toString("base64");

@@ -5,8 +5,10 @@
  */
 import { timingSafeEqual } from "node:crypto";
 import net from "node:net";
-import { Server, utils, type ParsedKey } from "ssh2";
+import ssh2, { type ParsedKey } from "ssh2";
 import type { SftpDeps } from "../src/sftp.js";
+
+const { Server, utils } = ssh2;
 
 const { STATUS_CODE } = utils.sftp;
 
