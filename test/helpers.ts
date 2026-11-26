@@ -16,6 +16,7 @@ export const CONFIG: AdapterConfig = {
   allowedHosts: new Set(["assets.example.com", "feeds.example.org"]),
   maxBytes: 1024,
   timeoutMs: 200,
+  sftp: null,
 };
 
 type Route = (url: URL, init?: RequestInit) => Response | Promise<Response>;
