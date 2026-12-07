@@ -62,7 +62,25 @@ export interface Observation {
   size_basis: SizeBasis | null;
   /** When the read finished (or failed), ISO 8601 UTC with milliseconds. */
   observed_at: string;
+  /**
+   * Opt-in. Present only when the request sent "include_text": true; then it is always
+   * present, alongside `text_omitted`. The UTF-8 text of exactly the bytes hashed into
+   * `sha256`, or null when it isn't returned (see `text_omitted`). Requests without
+   * "include_text" get no `text` key at all, so their responses are unchanged.
+   */
+  text?: string | null;
+  /** Opt-in, with `text`. Null when `text` is a string; otherwise why it's null. */
+  text_omitted?: TextOmitted | null;
 }
+
+/**
+ * Why an opt-in `text` is null.
+ * - "not_observed": the adapter couldn't read the file (status is "unable_to_read").
+ * - "not_allowed":  the file isn't under a directory in FETCHFROG_SFTP_TEXT_DIRS (or it was an https read).
+ * - "too_large":    the file is over TEXT_MAX_BYTES (8,000 bytes). It is still hashed as usual.
+ * - "not_text":     the bytes aren't valid UTF-8, or hold control characters other than tab, LF and CR.
+ */
+export type TextOmitted = "not_observed" | "not_allowed" | "too_large" | "not_text";
 
 /** Request body for POST /api/observe. */
 export interface ObserveRequest {
@@ -71,6 +89,8 @@ export interface ObserveRequest {
    * sftp://<FETCHFROG_SFTP_HOST>/path URI when SFTP is configured.
    */
   uri: string;
+  /** Optional. true asks for the file's text as well (see Observation.text). Default false. */
+  include_text?: boolean;
 }
 
 /** Non-observation errors (bad auth, bad request body, wrong method, misconfiguration). */

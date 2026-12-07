@@ -25,6 +25,11 @@ export interface SftpConfig {
   hostKeySha256: string;
   /** OpenSSH private key text (ed25519, unencrypted). Never logged, never echoed. */
   privateKey: Buffer;
+  /**
+   * Directories (absolute, ending in "/") whose files may be returned as text when a caller
+   * sends "include_text": true. Empty means never. From FETCHFROG_SFTP_TEXT_DIRS.
+   */
+  textDirs: readonly string[];
 }
 
 export const DEFAULT_MAX_BYTES = 10_000_000; // 10 MB
@@ -113,7 +118,35 @@ export function loadSftpConfig(env: Record<string, string | undefined>): SftpCon
     username,
     hostKeySha256: normalizeFingerprint(value("FETCHFROG_SFTP_HOST_KEY_SHA256")),
     privateKey: decodePrivateKey(value("FETCHFROG_SFTP_PRIVATE_KEY_B64")),
+    textDirs: parseTextDirs(env.FETCHFROG_SFTP_TEXT_DIRS),
   };
+}
+
+/**
+ * FETCHFROG_SFTP_TEXT_DIRS: comma-separated directories on the SFTP server (paths as sftp://
+ * URIs name them, so inside any chroot), e.g. "/lists/". A missing trailing slash is added.
+ * Unset or empty means file text is never returned. "/" is refused: text is for one folder
+ * of small lists, never the whole server.
+ */
+export function parseTextDirs(raw: string | undefined): string[] {
+  const dirs = (raw ?? "")
+    .split(",")
+    .map((d) => d.trim())
+    .filter((d) => d.length > 0)
+    .map((d) => (d.endsWith("/") ? d : `${d}/`));
+  for (const dir of dirs) {
+    const parts = dir.split("/").slice(1, -1);
+    const ok =
+      dir.startsWith("/") &&
+      parts.length > 0 &&
+      parts.every((p) => p !== "" && p !== "." && p !== ".." && /^[A-Za-z0-9._-]+$/.test(p));
+    if (!ok) {
+      throw new ConfigError(
+        "FETCHFROG_SFTP_TEXT_DIRS must list absolute directories like /lists/ (not /, no '.' or '..')",
+      );
+    }
+  }
+  return [...new Set(dirs)];
 }
 
 /**

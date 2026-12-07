@@ -13,6 +13,9 @@
  *      produced only after EOF *and* only if the count equals the size the server reported
  *      when the file was opened. A partial transfer, timeout, size-cap stop or dropped
  *      connection returns unable_to_read with sha256: null.
+ *   6. Opt-in text (src/text.ts): only if the caller asked, only for files under
+ *      FETCHFROG_SFTP_TEXT_DIRS, and only from the same bytes that went into the hash, so the
+ *      text can never describe a different read than the digest does.
  */
 import { createHash, timingSafeEqual } from "node:crypto";
 import dns from "node:dns/promises";
@@ -22,6 +25,7 @@ import ssh2, { type ConnectConfig, type SFTPWrapper, type Stats } from "ssh2";
 import type { AdapterConfig, SftpConfig } from "./config.js";
 import { CONTRACT_VERSION, type Observation, type SizeBasis, type UnableReason } from "./contract.js";
 import { AddressRefused, resolvePublic, type Lookup } from "./net-guard.js";
+import { decodeText, omitted, TEXT_MAX_BYTES, textAllowedFor, type TextResult } from "./text.js";
 
 const { Client } = ssh2;
 
@@ -116,21 +120,27 @@ export async function observeSftp(
   config: AdapterConfig & { sftp: SftpConfig },
   now: () => Date,
   deps: SftpDeps = defaultSftpDeps,
+  includeText = false,
 ): Promise<Observation> {
   const cfg = config.sftp;
-  const unable = (u: Unable): Observation => ({
-    contract: CONTRACT_VERSION,
-    status: "unable_to_read",
-    reason: u.reason,
-    reason_detail: u.detail,
-    artifact_uri: artifactUri,
-    resolved_uri: null,
-    sha256: null,
-    byte_count: null,
-    observed_size: u.size?.observed_size ?? null,
-    size_basis: u.size?.size_basis ?? null,
-    observed_at: now().toISOString(),
-  });
+  // Only callers that asked get the text keys; everyone else gets the unchanged v1 shape.
+  const withText = (o: Observation, t: TextResult): Observation => (includeText ? { ...o, ...t } : o);
+  const unable = (u: Unable): Observation => withText(unableBody(u), omitted("not_observed"));
+  function unableBody(u: Unable): Observation {
+    return {
+      contract: CONTRACT_VERSION,
+      status: "unable_to_read",
+      reason: u.reason,
+      reason_detail: u.detail,
+      artifact_uri: artifactUri,
+      resolved_uri: null,
+      sha256: null,
+      byte_count: null,
+      observed_size: u.size?.observed_size ?? null,
+      size_basis: u.size?.size_basis ?? null,
+      observed_at: now().toISOString(),
+    };
+  }
 
   let path: string;
   try {
@@ -139,6 +149,8 @@ export async function observeSftp(
     if (err instanceof Unable) return unable(err);
     throw err;
   }
+  // Decided before connecting; the bytes themselves are only kept when this is true.
+  const keepText = includeText && textAllowedFor(path, cfg.textDirs);
 
   let rejectedHostKey: string | null = null;
   let timedOut = false;
@@ -224,6 +236,8 @@ export async function observeSftp(
     const hash = createHash("sha256");
     const buf = Buffer.alloc(READ_CHUNK);
     let byteCount = 0;
+    // Copies of the hashed chunks, kept only while the file could still fit the text cap.
+    let kept: Buffer[] | null = keepText ? [] : null;
     for (;;) {
       const position = byteCount;
       const nb = await step(
@@ -240,6 +254,11 @@ export async function observeSftp(
         });
       }
       hash.update(buf.subarray(0, nb));
+      if (kept !== null) {
+        // `buf` is reused for the next read, so keep a copy, never a view.
+        if (byteCount <= TEXT_MAX_BYTES) kept.push(Buffer.from(buf.subarray(0, nb)));
+        else kept = null; // too big to return as text; the hash goes on as usual
+      }
     }
 
     if (byteCount !== stats.size) {
@@ -250,7 +269,12 @@ export async function observeSftp(
     }
 
     sftp.close(handle, () => {}); // best effort; the bytes are already counted
-    return { sha256: hash.digest("hex"), byteCount };
+    const text: TextResult = !keepText
+      ? omitted("not_allowed")
+      : kept === null
+        ? omitted("too_large")
+        : decodeText(Buffer.concat(kept));
+    return { sha256: hash.digest("hex"), byteCount, text };
   })();
   work.catch(() => {}); // if the deadline wins, a late rejection here is expected and ignored
 
@@ -263,20 +287,23 @@ export async function observeSftp(
   });
 
   try {
-    const { sha256, byteCount } = await Promise.race([work, deadline]);
-    return {
-      contract: CONTRACT_VERSION,
-      status: "observed",
-      reason: null,
-      reason_detail: null,
-      artifact_uri: artifactUri,
-      resolved_uri: resolvedSftpUri(cfg, path),
-      sha256,
-      byte_count: byteCount,
-      observed_size: null,
-      size_basis: null,
-      observed_at: now().toISOString(),
-    };
+    const { sha256, byteCount, text } = await Promise.race([work, deadline]);
+    return withText(
+      {
+        contract: CONTRACT_VERSION,
+        status: "observed",
+        reason: null,
+        reason_detail: null,
+        artifact_uri: artifactUri,
+        resolved_uri: resolvedSftpUri(cfg, path),
+        sha256,
+        byte_count: byteCount,
+        observed_size: null,
+        size_basis: null,
+        observed_at: now().toISOString(),
+      },
+      text,
+    );
   } catch (err) {
     return unable(classify(err, rejectedHostKey, timedOut, config.timeoutMs));
   } finally {
