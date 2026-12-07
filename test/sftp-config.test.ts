@@ -78,6 +78,31 @@ describe("sftp config", () => {
     configError({ ...SFTP_ENV, ...override });
   });
 
+  it("returns no text directories unless FETCHFROG_SFTP_TEXT_DIRS is set", () => {
+    expect(loadSftpConfig(SFTP_ENV)!.textDirs).toEqual([]);
+    expect(loadSftpConfig({ ...SFTP_ENV, FETCHFROG_SFTP_TEXT_DIRS: " " })!.textDirs).toEqual([]);
+  });
+
+  it("normalises text directories: trims, adds the trailing slash, drops repeats", () => {
+    const cfg = loadSftpConfig({ ...SFTP_ENV, FETCHFROG_SFTP_TEXT_DIRS: " /lists , /lists/, /archive/2026/ " })!;
+    expect(cfg.textDirs).toEqual(["/lists/", "/archive/2026/"]);
+  });
+
+  it.each([
+    ["the whole server", "/"],
+    ["a relative directory", "lists/"],
+    ["a .. segment", "/lists/../"],
+    ["a . segment", "/./lists/"],
+    ["an empty segment", "//lists/"],
+    ["odd characters", "/lists*/"],
+  ])("refuses FETCHFROG_SFTP_TEXT_DIRS naming %s", (_name, dirs) => {
+    configError({ ...SFTP_ENV, FETCHFROG_SFTP_TEXT_DIRS: dirs });
+  });
+
+  it("ignores FETCHFROG_SFTP_TEXT_DIRS when SFTP itself is off", () => {
+    expect(loadConfig({ ...ENV, FETCHFROG_SFTP_TEXT_DIRS: "/lists/" }).sftp).toBeNull();
+  });
+
   it("never puts key material in an error message", () => {
     const keyB64 = b64(utils.generateKeyPairSync("rsa", { bits: 2048 }).private);
     const err = configError({ ...SFTP_ENV, FETCHFROG_SFTP_PRIVATE_KEY_B64: keyB64 });

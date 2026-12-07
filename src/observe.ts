@@ -3,6 +3,7 @@ import type { AdapterConfig } from "./config.js";
 import { MAX_REDIRECTS } from "./config.js";
 import { CONTRACT_VERSION, type Observation, type SizeBasis, type UnableReason } from "./contract.js";
 import { defaultSftpDeps, observeSftp, type SftpDeps } from "./sftp.js";
+import { omitted } from "./text.js";
 
 export interface ObserveDeps {
   fetch: typeof globalThis.fetch;
@@ -55,6 +56,15 @@ function isRedirect(status: number): boolean {
   return status === 301 || status === 302 || status === 303 || status === 307 || status === 308;
 }
 
+export interface ObserveOptions {
+  /**
+   * Ask for the file's text too (Observation.text). Only SFTP reads under
+   * FETCHFROG_SFTP_TEXT_DIRS can return it; every other read answers text: null.
+   * When false (the default) the observation has no text keys at all.
+   */
+  includeText?: boolean;
+}
+
 /**
  * Observe one artifact: fetch it, hash the exact bytes received, report.
  * https:// goes through the allowlisted fetch below; sftp:// goes to the pinned SFTP
@@ -65,6 +75,22 @@ export async function observe(
   artifactUri: string,
   config: AdapterConfig,
   deps: ObserveDeps = defaultDeps,
+  options: ObserveOptions = {},
+): Promise<Observation> {
+  const includeText = options.includeText === true;
+  if (!includeText) return observeOnce(artifactUri, config, deps, false);
+  const o = await observeOnce(artifactUri, config, deps, true);
+  // SFTP fills in its own text keys. Anything else (https, or a refusal before any read)
+  // never returns text, so say why.
+  if ("text" in o) return o;
+  return { ...o, ...omitted(o.status === "observed" ? "not_allowed" : "not_observed") };
+}
+
+async function observeOnce(
+  artifactUri: string,
+  config: AdapterConfig,
+  deps: ObserveDeps,
+  includeText: boolean,
 ): Promise<Observation> {
   let resolvedUri: string | null = null;
 
@@ -93,7 +119,14 @@ export async function observe(
     if (config.sftp === null) {
       return unable("scheme_not_allowed", "sftp: is not configured on this adapter; https only");
     }
-    return observeSftp(artifactUri, url, { ...config, sftp: config.sftp }, deps.now, deps.sftp ?? defaultSftpDeps);
+    return observeSftp(
+      artifactUri,
+      url,
+      { ...config, sftp: config.sftp },
+      deps.now,
+      deps.sftp ?? defaultSftpDeps,
+      includeText,
+    );
   }
 
   const controller = new AbortController();

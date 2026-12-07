@@ -104,3 +104,41 @@ describe("request handling", () => {
     expect((await res.json()).error).toBe("bad_request");
   });
 });
+
+describe("include_text (opt-in)", () => {
+  it.each([
+    ["a string", "yes"],
+    ["a number", 1],
+    ["null", null],
+    ["an object", { on: true }],
+  ])("400s when include_text is %s", async (_name, value) => {
+    const { deps, calls } = fakeFetch({});
+    const res = await handle(req({ body: { uri: ASSET, include_text: value } }), ENV, deps);
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe("bad_request");
+    expect(calls).toEqual([]);
+  });
+
+  it("leaves the response exactly as before when include_text is absent or false", async () => {
+    const { deps } = fakeFetch({ [ASSET]: () => new Response(bytes("abc")) });
+    const plain = await (await handle(req(), ENV, deps)).json();
+    const off = await (await handle(req({ body: { uri: ASSET, include_text: false } }), ENV, deps)).json();
+    expect(off).toEqual(plain);
+    expect("text" in plain).toBe(false);
+    expect("text_omitted" in plain).toBe(false);
+  });
+
+  it("never returns text for an https read (text: null, not_allowed)", async () => {
+    const { deps } = fakeFetch({ [ASSET]: () => new Response(bytes("abc")) });
+    const res = await handle(req({ body: { uri: ASSET, include_text: true } }), ENV, deps);
+    const body = await res.json();
+    expect(body).toMatchObject({ status: "observed", text: null, text_omitted: "not_allowed" });
+    expect(body.sha256).toBe("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+  });
+
+  it("says not_observed when nothing was read", async () => {
+    const { deps } = fakeFetch({});
+    const res = await handle(req({ body: { uri: "https://elsewhere.example.net/x", include_text: true } }), ENV, deps);
+    expect(await res.json()).toMatchObject({ status: "unable_to_read", text: null, text_omitted: "not_observed" });
+  });
+});
