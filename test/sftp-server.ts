@@ -56,7 +56,7 @@ export async function startServer(opts: {
       state.authAttempts++;
       if (
         ctx.method === "publickey" &&
-        ctx.username === "santa" &&
+        ctx.username === "fetchfrog" &&
         ctx.key.algo === allowed.type &&
         sameBytes(ctx.key.data, allowed.getPublicSSH())
       ) {

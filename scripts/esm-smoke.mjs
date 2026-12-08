@@ -11,8 +11,8 @@ const key = ssh2.utils.generateKeyPairSync("ed25519");
 const cfg = loadConfig({
   FETCHFROG_ADAPTER_TOKEN: "x".repeat(32),
   FETCHFROG_ALLOWED_HOSTS: "example.com",
-  FETCHFROG_SFTP_HOST: "35.226.179.117",
-  FETCHFROG_SFTP_USER: "santa",
+  FETCHFROG_SFTP_HOST: "sftp.example.com",
+  FETCHFROG_SFTP_USER: "fetchfrog",
   FETCHFROG_SFTP_HOST_KEY_SHA256: "SHA256:" + "A".repeat(43),
   FETCHFROG_SFTP_PRIVATE_KEY_B64: Buffer.from(key.private).toString("base64"),
   FETCHFROG_SFTP_TEXT_DIRS: "/lists/",

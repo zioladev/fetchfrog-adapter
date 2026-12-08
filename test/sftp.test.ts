@@ -33,7 +33,7 @@ function configFor(sftp: Partial<SftpConfig> = {}, rest: Partial<AdapterConfig> 
     sftp: {
       host: "north-pole.test",
       port: server.port,
-      username: "santa",
+      username: "fetchfrog",
       hostKeySha256: fp(hostKey.publicKey),
       privateKey: Buffer.from(clientKey.privateKey),
       textDirs: ["/lists/"],
@@ -185,7 +185,7 @@ describe("sftp: which URIs are allowed at all", () => {
   it.each([
     ["another host", "sftp://elsewhere.test/lists/maya.txt", "host_not_allowed"],
     ["another port", "sftp://north-pole.test:2222/lists/maya.txt", "host_not_allowed"],
-    ["credentials in the URI", "sftp://santa:pw@north-pole.test/lists/maya.txt", "host_not_allowed"],
+    ["credentials in the URI", "sftp://fetchfrog:pw@north-pole.test/lists/maya.txt", "host_not_allowed"],
     ["an encoded .. segment", "sftp://north-pole.test/lists/a%2F..%2F..%2Fetc%2Fpasswd", "invalid_uri"],
     ["a directory path", "sftp://north-pole.test/lists/", "invalid_uri"],
     ["a query", "sftp://north-pole.test/lists/maya.txt?x=1", "invalid_uri"],

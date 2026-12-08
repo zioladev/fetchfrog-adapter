@@ -11,8 +11,8 @@ const b64 = (s: string) => Buffer.from(s).toString("base64");
 const PIN = "SHA256:tqRRTgQXAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 
 const SFTP_ENV = {
-  FETCHFROG_SFTP_HOST: "35.226.179.117",
-  FETCHFROG_SFTP_USER: "santa",
+  FETCHFROG_SFTP_HOST: "sftp.example.com",
+  FETCHFROG_SFTP_USER: "fetchfrog",
   FETCHFROG_SFTP_HOST_KEY_SHA256: PIN,
   FETCHFROG_SFTP_PRIVATE_KEY_B64: b64(ed.private),
 };
@@ -34,7 +34,7 @@ describe("sftp config", () => {
 
   it("loads a full configuration with port 22 by default", () => {
     const cfg = loadSftpConfig(SFTP_ENV)!;
-    expect(cfg).toMatchObject({ host: "35.226.179.117", port: 22, username: "santa", hostKeySha256: PIN });
+    expect(cfg).toMatchObject({ host: "sftp.example.com", port: 22, username: "fetchfrog", hostKeySha256: PIN });
     expect(cfg.privateKey.toString()).toContain("BEGIN OPENSSH PRIVATE KEY");
   });
 
@@ -49,16 +49,16 @@ describe("sftp config", () => {
   });
 
   it("fails closed when only some variables are set", () => {
-    const err = configError({ FETCHFROG_SFTP_HOST: "35.226.179.117" });
+    const err = configError({ FETCHFROG_SFTP_HOST: "sftp.example.com" });
     expect(err.message).toContain("FETCHFROG_SFTP_HOST_KEY_SHA256");
-    expect(() => loadConfig({ ...ENV, FETCHFROG_SFTP_HOST: "35.226.179.117" })).toThrow(ConfigError);
+    expect(() => loadConfig({ ...ENV, FETCHFROG_SFTP_HOST: "sftp.example.com" })).toThrow(ConfigError);
   });
 
   it.each([
     ["a fingerprint of the wrong length", { FETCHFROG_SFTP_HOST_KEY_SHA256: "SHA256:short" }],
     ["an MD5-style fingerprint", { FETCHFROG_SFTP_HOST_KEY_SHA256: "MD5:aa:bb:cc" }],
-    ["a host with a scheme", { FETCHFROG_SFTP_HOST: "sftp://35.226.179.117" }],
-    ["a host with a port", { FETCHFROG_SFTP_HOST: "35.226.179.117:22" }],
+    ["a host with a scheme", { FETCHFROG_SFTP_HOST: "sftp://sftp.example.com" }],
+    ["a host with a port", { FETCHFROG_SFTP_HOST: "sftp.example.com:22" }],
     ["a bad port", { FETCHFROG_SFTP_PORT: "70000" }],
     ["base64 that isn't a key", { FETCHFROG_SFTP_PRIVATE_KEY_B64: b64("hello") }],
     ["the public key instead of the private key", { FETCHFROG_SFTP_PRIVATE_KEY_B64: b64(ed.public) }],
@@ -112,7 +112,7 @@ describe("sftp config", () => {
 });
 
 describe("address guard", () => {
-  it.each(["35.226.179.117", "8.8.8.8", "2606:4700:4700::1111"])("allows public %s", (a) => {
+  it.each(["34.0.0.1", "8.8.8.8", "2606:4700:4700::1111"])("allows public %s", (a) => {
     expect(isPublicAddress(a)).toBe(true);
   });
 
@@ -137,7 +137,7 @@ describe("address guard", () => {
     const lookup = async () => {
       throw new Error("should not be called");
     };
-    await expect(resolvePublic("35.226.179.117", lookup)).resolves.toBe("35.226.179.117");
+    await expect(resolvePublic("34.0.0.1", lookup)).resolves.toBe("34.0.0.1");
   });
 
   it("prefers IPv4 and refuses if any answer is private", async () => {
