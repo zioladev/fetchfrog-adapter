@@ -2,6 +2,7 @@
   "name": "fetchfrog-adapter",
   "version": "0.2.0",
   "private": true,
+  "license": "Apache-2.0",
   "description": "Fetch Frog observer: reads a delivered artifact, hashes its bytes, reports what it saw. Never judges.",
   "type": "module",
   "engines": {
