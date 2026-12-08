@@ -1,3 +1,7 @@
+<div align="center">
+  <img src=".github/fetchfrog-banner.png" alt="Checking It Twice: A Fetch Frog Story" width="100%" />
+</div>
+
 # Fetch Frog Adapter
 
 Modern platforms don't always speak the same language as the infrastructure they depend on.
