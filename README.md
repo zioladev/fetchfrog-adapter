@@ -1,5 +1,7 @@
 <div align="center">
-  <img src=".github/fetchfrog-banner.png" alt="Checking It Twice: A Fetch Frog Story" width="100%" />
+  <a href="https://fetchfrog.ziola.dev">
+    <img src=".github/fetchfrog-banner.png" alt="Checking It Twice: A Fetch Frog Story — Watch the demo" width="100%" />
+  </a>
 </div>
 
 # Fetch Frog Adapter
@@ -9,6 +11,8 @@
 Nick approved a snow globe, a puzzle and a hot cocoa mug for Payton in Jira. The file on the North Pole’s SFTP server had all three.
 
 It also had a pony.
+
+**[▶ Watch the demo - Checking It Twice: A Fetch Frog Story (2:58)](https://youtu.be/cFyxgpWAT-c)**
 
 ## Checking It Twice
 
