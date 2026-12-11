@@ -36,24 +36,22 @@ We tested the audit through both Rovo and Claude, with Claude connecting externa
 
 ## What the adapter returns
 
-The adapter accepts authenticated HTTPS requests and reads files from a configured SFTP server or explicitly allowed HTTPS hosts. It has no Jira dependency. A team checking a supplier deliverable or a release artifact can use the same adapter and keep its own approval records.
+The adapter retrieves the file and returns evidence through a versioned [observation contract](src/contract.ts).
 
-For example, a consumer sends `POST /api/observe` with a bearer token and a JSON body:
+An observation has two possible outcomes:
 
-```json
-{
-  "uri": "sftp://sftp.example.com/deliverables/report.csv"
-}
-```
+- **Observed:** The adapter returns the source, SHA-256 fingerprint, byte count and observation timestamp.
+- **Unable to read:** The adapter returns a structured failure reason and no fingerprint.
 
-The [observation contract](src/contract.ts) distinguishes two outcomes:
+Forge evaluates that evidence against the approved record in Jira and reports one of three results:
 
-- **`observed`** — the adapter reports the source, SHA-256 fingerprint, byte count and observation time.
-- **`unable_to_read`** — the adapter reports why the read failed and returns a null fingerprint.
+- **Match:** The file on the server matches the approved list.
+- **Mismatch:** The file differs from the approved list. Fetch Frog identifies the differences when possible and provides the evidence behind its verdict.
+- **Unverified:** The file could not be checked. No assumptions are made.
 
-**Check the observation status even when the HTTP response is `200`.** A failed read tells you nothing about whether the file matches.
+File contents are not returned by default. For small, permitted SFTP files, the adapter can return UTF-8 text derived from the same bytes it fingerprinted, allowing Forge to explain discrepancies without retrieving the file again.
 
-File contents stay out of the response by default. For small, permitted SFTP files, a caller can request UTF-8 text with `include_text: true`. The text comes from the same bytes the adapter hashed. That’s how Forge can explain a mismatch without fetching the file again.
+**The adapter observes. Forge verifies. The agent reports.**
 
 ## Trust and limits
 
