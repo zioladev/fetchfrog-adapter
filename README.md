@@ -25,12 +25,14 @@ This repository contains the **adapter**, the part of Fetch Frog that reads the 
 | Jira | Holds the approved list and its SHA-256 fingerprint. |
 | Fetch Frog Adapter | Reads the file from the server and calculates a fingerprint from the bytes it receives. |
 | Forge | Compares the fingerprints and reports a match, a mismatch or an unverified result. |
+| Rovo — North Pole Auditor | Audits approved lists across Jira and summarizes discrepancies. |
+| Fetch Frog MCP (`rovo:mcp`) | Exposes the same read-only audit action to authorized external MCP clients. |
 
 In the demo, the approved list was **34 bytes**. The adapter read **40 bytes**. The fingerprints differed. Forge then compared the contents and identified the extra gift.
 
 The adapter never receives the approved fingerprint. It couldn’t tell you whether Nick authorized the pony.
 
-A person can check one list in Jira. The North Pole Auditor in Rovo and authorized clients using Atlassian MCP can run the same read-only audit across approved lists. Forge determines the verdict in each case.
+We tested the audit through both Rovo and Claude, with Claude connecting externally through Atlassian MCP. Both returned four matches, one mismatch and one unauthorized pony.
 
 ## What the adapter returns
 
