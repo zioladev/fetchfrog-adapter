@@ -77,5 +77,3 @@ For deployment, start with [`.env.example`](.env.example) and [the configuration
 ---
 
 [Apache License 2.0](LICENSE) · © 2026 [Ziola LLC](https://ziola.dev)
-
-*Observe independently. Verify where authority belongs.*
